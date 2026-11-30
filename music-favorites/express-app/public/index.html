@@ -29,6 +29,7 @@
 <a id="previewlink" target="_blank" rel="noopener noreferrer" class="store">Open this song in Apple Music ↗</a>
 <p class="muted">Preview availability varies by track and region. If the player does not load, use the link above. No full-track playback is provided by this app.</p>
 </dialog>
+<script src="/catalog-search.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 let catalog=[], starter=[], favorites=[], view='catalog', genre='All genres';
@@ -79,9 +80,8 @@ $('searchform').onsubmit=async e=>{
  const q=$('search').value.trim();if(q.length<2){message('Enter at least two characters to search the music catalog.');return}
  const seq=++searchSeq;message('Searching the iTunes catalog…');
  try{
-  const r=await fetch('/api/search?q='+encodeURIComponent(q));const data=await r.json();
+  const data=await MusicCatalog.search(q);
   if(seq!==searchSeq||view!=='catalog')return;
-  if(!r.ok)throw Error(data.error||'Search failed.');
   catalog=data.songs;displayedSource='itunes';genre='All genres';message(data.message);draw();
  }catch(e){if(seq===searchSeq)message(e.message+' Your previous results are still available.')}
 };
@@ -174,5 +174,5 @@ async function init(){
  }catch(e){message('Could not connect to the Express backend: '+friendly(e))}
 }
 
-init();
+if(/(?:^|&)(?:access_token|error|error_code|type)=/.test(location.hash.slice(1))){location.replace('/auth/confirmed'+location.hash)}else{init()}
 </script></html>
