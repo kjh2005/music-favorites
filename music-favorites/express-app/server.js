@@ -72,14 +72,14 @@ export function createApp(env=process.env, services={}){
  app.get('/api/search',asyncRoute(async(req,res)=>{
   const q=typeof req.query.q==='string'?req.query.q.trim():'';
   if(q.length<2||q.length>100)return res.status(400).json({error:'Enter between 2 and 100 characters.'});
-  try{res.json(await search(q))}catch(e){res.status(e.status||502).json({error:e.status?e.message:'The music catalog is unavailable. Try again or use the starter collection.'})}
+  try{res.json(await search(q))}catch(e){console.warn('Catalog search failed:',e.status||e.cause?.code||e.name); res.status(e.status||502).json({error:e.status?e.message:'The music catalog is unavailable. Try again or use the starter collection.'})}
  }));
  for(const [route,signup] of [['login',false],['signup',true]])app.post('/api/auth/'+route,needsConfig,loginLimit,asyncRoute(async(req,res)=>{
   const email=typeof req.body?.email==='string'?req.body.email.trim():'';
   const password=typeof req.body?.password==='string'?req.body.password:'';
   if(!email.includes('@')||email.length>254||password.length<1||password.length>500)return res.status(400).json({error:'Enter an email and password.'});
   const auth=authFactory().auth;
-  const result=signup?await auth.signUp({email,password,options:{emailRedirectTo:origin}}):await auth.signInWithPassword({email,password});
+  const result=signup?await auth.signUp({email,password,options:{emailRedirectTo:origin.replace(/\/$/,'')+'/auth/confirmed'}}):await auth.signInWithPassword({email,password});
   if(result.error)return res.status(400).json({error:result.error.message});
   const {data}=result;
   if(!data.session)return res.json({user:null,confirmationRequired:true});
@@ -105,6 +105,7 @@ export function createApp(env=process.env, services={}){
   if(error)throw Object.assign(Error('Could not remove the favorite.'),{status:502});res.json({ok:true});
  }));
  // Only this directory is served. .env, server.js and SQL are outside public/.
+ app.get('/auth/confirmed',(req,res)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.sendFile(path.join(ROOT,'public','confirmed.html'))});
  app.use(express.static(path.join(ROOT,'public'),{dotfiles:'deny'}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
  app.use((err,req,res,next)=>res.status(err.status||500).json({error:err.status?err.message:'Server request failed. Check your configuration and try again.'}));

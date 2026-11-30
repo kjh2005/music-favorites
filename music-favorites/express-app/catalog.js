@@ -13,7 +13,7 @@ export function makeSearch(fetcher=fetch){
   if(Date.now()-last<3100)throw Object.assign(Error('Wait a few seconds before searching again.'),{status:429});
   last=Date.now();
   const params=new URLSearchParams({term,media:'music',entity:'song',country:'US',limit:'50'});
-  const r=await fetcher('https://itunes.apple.com/search?'+params,{signal:AbortSignal.timeout(12000)});
+  const r=await fetcher('https://itunes.apple.com/search?'+params,{signal:AbortSignal.timeout(6000)});
   if(!r.ok)throw Error('Catalog request failed');
   const body=await r.json(), map=new Map();
   for(const x of body.results||[])if(x.trackId&&x.trackName&&x.artistName){
@@ -24,3 +24,4 @@ export function makeSearch(fetcher=fetch){
   if(cache.size>100)cache.clear();cache.set(key,{time:Date.now(),data});return data;
  }
 }
+
