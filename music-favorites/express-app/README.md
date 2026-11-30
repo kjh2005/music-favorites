@@ -20,14 +20,14 @@ longer needed to run this version.
 4. Open the extracted folder in VS Code. Open .env and replace the placeholders:
 
        SUPABASE_URL=https://your-project.supabase.co
-       SUPABASE_ANON_KEY=your_anon_or_publishable_key
        SUPABASE_SERVICE_ROLE_KEY=your_service_role_or_secret_key
        PORT=5001
        APP_ORIGIN=http://localhost:5001
 
-   The normal key is used by Express for password login/signup; the elevated
-   key is used by a separate server client for database operations. All three
-   settings stay on the server. The browser receives neither key.
+   One server-only service-role/secret key is used for both jobs, through
+   separate Supabase clients. Each password request gets its own auth client;
+   a separate client handles database operations. No anon key is required.
+   The URL and key stay on the server. The browser receives no Supabase key.
    Use the replacement secret key if the previous secret was exposed in browser
    config.js. Do not reuse the exposed key. Never upload .env to GitHub.
 5. In the SAME Supabase project, run supabase-setup.sql in SQL Editor if you
@@ -82,7 +82,7 @@ and run npm start again. Do not run demo.py or serve public/index.html directly.
 
 Track IDs are stable identifiers such as itunes:123. The same recording may
 have multiple catalog entries. The starter collection uses separate demo IDs.
-No full audio playback or album artwork download is implemented.
+Song cards include an Apple Music embedded preview player. Press Preview on a live search result, then press play in the player. Preview availability varies. The starter collection has Find preview buttons that search the live catalog. No full audio playback or album artwork download is implemented. Closing the preview removes the iframe to stop playback. The app does not store audio files.
 
 ## Test before the final update
 
@@ -128,3 +128,43 @@ https://supabase.com/docs/reference/javascript/auth-signup
 https://supabase.com/docs/guides/getting-started/api-keys
 https://expressjs.com/en/starter/static-files/
 https://performance-partners.apple.com/search-api
+
+
+## Deploy this project on Render for the second update
+
+1. Test locally, commit the updated source, and push feature/supabase-login.
+   Create the PR if it is not already open, then merge it into main after testing.
+2. In Render, choose New > Web Service, connect your music-favorites GitHub repo,
+   and select main. This is a Node web service, not a Static Site.
+3. Use Root Directory: music-favorites/express-app if that is the folder shown in
+   your GitHub repo. It must be the directory containing package.json/server.js.
+   Build Command: npm ci. Start Command: npm start. Health Check Path: /api/health.
+4. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render's Environment settings.
+   Use the same project as the SQL setup. Set NODE_ENV=production. No anon key is
+   required. Do not put .env into GitHub. Let Render provide PORT.
+5. For APP_ORIGIN, use the exact HTTPS URL assigned to THIS new Render service.
+   You can omit APP_ORIGIN on Render: the server then uses RENDER_EXTERNAL_URL.
+   Do not keep http://localhost:5001 as the deployed APP_ORIGIN.
+6. Add the deployed HTTPS origin in Supabase Authentication > URL Configuration
+   > Redirect URLs. Set Site URL to it for this project's default confirmation
+   destination if appropriate; preserve HW3 settings when sharing a project.
+7. Deploy, then open the public onrender.com URL. Test sign-in, song search,
+   save/remove, reload persistence, log out, and a second account. Your laptop
+   server can be stopped: the deployed website must work independently.
+8. Test a song preview on the deployed site. Apple supplies the embedded player;
+   playback can depend on track availability, network restrictions, browser
+   settings, and region. Do not promise full songs or automatic playback.
+9. Open the URL a few minutes before class in case the hosting service needs to
+   wake up. Server restarts log users out; Supabase keeps their favorites.
+
+Demo sequence (3-4 minutes): open deployed URL, log in, search SWV, save Weak,
+show My Favorites and refresh. Optionally show the Apple Music preview. Explain
+POST /api/favorites -> requireUser/getUser -> insert verified user_id + track_id
+into Supabase -> GET /api/favorites filters by the verified user. Explain how
+this differs from the original Tkinter/SQLite plan. End with remaining polish
+and session-store improvements. Do not claim deployment until the URL works.
+
+Apple preview documentation:
+https://artists.apple.com/support/1117-apple-music-marketing-tools
+Render deployment:
+https://render.com/docs/deploy-node-express-app

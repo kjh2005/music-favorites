@@ -7,7 +7,17 @@ import dotenv from 'dotenv';
 import {songs,makeSearch} from './catalog.js';
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({path:path.join(ROOT,'.env'),quiet:true});
-const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:(url,init={})=>{
+ const timeout=AbortSignal.timeout(12000);
+ return fetch(url,{...init,signal:init.signal?AbortSignal.any([init.signal,timeout]):timeout});
+}}};
+function favoritesFailure(error){
+ if(['PGRST205','42P01'].includes(error?.code))return 'The music_favorites table is missing. Run supabase-setup.sql in your Supabase SQL Editor, then click Retry favorites.';
+ if(error?.code==='PGRST204'||error?.code==='42703')return 'The favorites table columns do not match this app. Check supabase-setup.sql against the table in your Supabase project.';
+ if(error?.code==='42501')return 'Supabase denied database access. Check that the server .env uses the service-role/secret key from the same project as music_favorites, then restart Express.';
+ if(error?.message==='Invalid API key'||error?.code==='PGRST301')return 'The server database key was rejected. Check SUPABASE_SERVICE_ROLE_KEY and restart Express.';
+ return 'Supabase could not load favorites. Check that music_favorites exists in the project from .env and that SUPABASE_SERVICE_ROLE_KEY is that project’s service-role/secret key, then retry.';
+}
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 function storeUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&['music.apple.com','itunes.apple.com'].includes(u.hostname)?u.href:''}catch{return ''}}
 
@@ -79,7 +89,7 @@ export function createApp(env=process.env, services={}){
  app.post('/api/auth/logout',(req,res)=>{const id=sessionId(req);if(id)sessions.delete(id);cookie(res,'',true);res.json({ok:true})});
  app.get('/api/favorites',needsConfig,requireUser,asyncRoute(async(req,res)=>{
   const {data,error}=await admin.from('music_favorites').select('track_id,title,artist,genre,store_url,created_at').eq('user_id',req.musicUser.id).order('created_at',{ascending:false});
-  if(error)throw Object.assign(Error('Could not load favorites. Check the table setup and server keys.'),{status:502});
+  if(error)throw Object.assign(Error(favoritesFailure(error)),{status:502});
   res.json(data.map(x=>({id:x.track_id,title:x.title,artist:x.artist,genre:x.genre,store_url:x.store_url})));
  }));
  app.post('/api/favorites',needsConfig,requireUser,asyncRoute(async(req,res)=>{
@@ -97,7 +107,7 @@ export function createApp(env=process.env, services={}){
  // Only this directory is served. .env, server.js and SQL are outside public/.
  app.use(express.static(path.join(ROOT,'public'),{dotfiles:'deny'}));
  app.use((req,res)=>res.status(404).json({error:'Not found'}));
- app.use((err,req,res,next)=>res.status(err.status||500).json({error:err.status&&err.status<500?err.message:'Server request failed. Check your configuration and try again.'}));
+ app.use((err,req,res,next)=>res.status(err.status||500).json({error:err.status?err.message:'Server request failed. Check your configuration and try again.'}));
  return app;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){

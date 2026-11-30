@@ -22,3 +22,9 @@ create policy "Save own music favorites" on public.music_favorites
 drop policy if exists "Remove own music favorites" on public.music_favorites;
 create policy "Remove own music favorites" on public.music_favorites
   for delete to authenticated using ((select auth.uid())=user_id);
+-- Allow the Express server to access favorites
+grant usage on schema public to service_role;
+
+grant select, insert, delete
+on table public.music_favorites
+to service_role;

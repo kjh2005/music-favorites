@@ -9,7 +9,7 @@
 <div class="shell"><header><span class="brand"><b aria-hidden="true">♫</b> Music Favorites</span><div class="authbar"><small id="account">Checking sign-in…</small><button class="pill" id="login">Log in</button><button class="pill" id="logout" hidden>Log out</button></div></header>
 <main><p class="notice" id="setup" hidden></p><section class="hero"><div><span class="eyebrow">Your personal record shelf</span><h1>Keep what<br> you love.</h1><p>Find a song, tap the heart, and make it part of your collection.</p><button class="primary" id="open">Open my favorites →</button></div><div class="vinyl" aria-hidden="true"><span>✿</span></div></section>
 <div class="toolbar"><nav aria-label="Library views"><button class="pill" id="catalog" aria-pressed="true">Discover</button><button class="pill" id="favorites" aria-pressed="false">My Favorites <span id="saved">0</span></button></nav><form class="searchform" id="searchform"><input class="search" id="search" type="search" maxlength="100" aria-label="Search by song or artist" placeholder="Search songs or artists"><button class="primary" type="submit">Search catalog</button><button class="pill" type="button" id="reset">Starter collection</button></form></div>
-<div class="section"><h2 id="heading">Discover</h2><span class="muted" id="count"></span></div><div class="filters" id="filters" aria-label="Filter by genre"></div><p class="status muted" id="status" role="status"></p><div class="grid" id="grid"></div>
+<div class="section"><h2 id="heading">Discover</h2><span class="muted" id="count"></span></div><div class="filters" id="filters" aria-label="Filter by genre"></div><p class="status muted" id="status" role="status"></p><div class="notice" id="favoritesnotice" role="status" hidden><span id="favoriteserror"></span> <button class="pill" id="retryfavorites" type="button">Retry favorites</button></div><div class="grid" id="grid"></div>
 <p class="foot muted">Song metadata from iTunes search or the starter collection. Saved favorites belong to your signed-in account. This demo does not stream music.</p></main></div>
 
 <dialog class="dialog" id="authdialog" aria-labelledby="authtitle">
@@ -33,12 +33,16 @@
 const $=id=>document.getElementById(id);
 let catalog=[], starter=[], favorites=[], view='catalog', genre='All genres';
 let client=null, user=null, ready=false, busy=false, version=0, searchSeq=0, authSeq=0, favReady=false;
-let displayedSource='starter';
+let displayedSource='starter', favoritesLoading=false, favoritesError='';
 const palette=[['#fac9da','#f1a4c5','✿'],['#d9c7f1','#c2a6ed','✧'],['#ffe2be','#f5bc9f','☾'],['#cfebd7','#a9d3c2','♫']];
 const mainGenres=['All genres','Hip-Hop/Rap','Pop','R&B','Old School R&B','Rock'];
 async function api(path,options={}){
- const r=await fetch(path,{...options,credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})}});
- const data=await r.json();if(!r.ok){const error=Error(data.error||'Request failed');error.status=r.status;throw error}return data;
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  const r=await fetch(path,{...options,signal:controller.signal,credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})}});
+  const data=await r.json();if(!r.ok){const error=Error(data.error||'Request failed');error.status=r.status;throw error}return data;
+ }catch(e){if(e.name==='AbortError')throw Error('The server took too long. Check that npm start is running, then retry favorites.');throw e}
+ finally{clearTimeout(timer)}
 }
 function message(text){$('status').textContent=text}
 function openPreview(song){
@@ -81,7 +85,12 @@ $('searchform').onsubmit=async e=>{
   catalog=data.songs;displayedSource='itunes';genre='All genres';message(data.message);draw();
  }catch(e){if(seq===searchSeq)message(e.message+' Your previous results are still available.')}
 };
+$('retryfavorites').onclick=()=>{if(user&&!favoritesLoading&&!busy)loadFavorites(user.id,version)};
 function draw(){
+ $('favoritesnotice').hidden=!user||!favoritesError;
+ $('favoriteserror').textContent=favoritesError;
+ $('retryfavorites').disabled=favoritesLoading||busy;
+
  for(const id of ['catalog','favorites'])$(id).setAttribute('aria-pressed',String(view===id));
  $('account').textContent=user?user.email:'Browse now · sign in to save';
  $('login').hidden=!!user;$('logout').hidden=!user;
@@ -96,13 +105,13 @@ function draw(){
  $('filters').replaceChildren(...genres.map(g=>{const b=document.createElement('button');b.className='pill';b.textContent=g;b.setAttribute('aria-pressed',String(g===genre));b.onclick=()=>{genre=g;draw();[...$('filters').children].find(x=>x.textContent===g)?.focus()};return b}));
  $('grid').replaceChildren();
  if(view==='favorites'&&!user){const d=document.createElement('div');d.className='empty';d.textContent='Log in to view your personal favorites. ';const b=document.createElement('button');b.className='primary';b.textContent='Log in';b.onclick=showAuth;d.append(b);$('grid').append(d);return}
- if(!matches.length){const p=document.createElement('p');p.className='empty';p.textContent=!ready?'Loading songs…':view==='favorites'&&!favReady?'Loading your favorites…':q||genre!=='All genres'?'No songs match this filter.':view==='favorites'?'No favorites yet. Tap a heart in Discover.':'No catalog results. Try a different song or artist.';$('grid').append(p)}
+ if(!matches.length){const p=document.createElement('p');p.className='empty';p.textContent=!ready?'Loading songs…':view==='favorites'&&favoritesError?'Your saved collection could not load. Use Retry favorites above.':view==='favorites'&&favoritesLoading?'Loading your favorites…':q||genre!=='All genres'?'No songs match this filter.':view==='favorites'?'No favorites yet. Tap a heart in Discover.':'No catalog results. Try a different song or artist.';$('grid').append(p)}
  for(const [i,s] of matches.entries()){
   const card=document.createElement('article');card.className='card';
   card.innerHTML='<div class="art" aria-hidden="true"></div><div class="detail"><div><strong></strong><small></small></div><button class="heart"></button></div>';
   const [a,b,symbol]=palette[i%palette.length];const art=card.querySelector('.art');art.style.setProperty('--a',a);art.style.setProperty('--b',b);art.textContent=symbol;
   card.querySelector('strong').textContent=s.title;card.querySelector('small').textContent=s.artist+' · '+s.genre;
-  const heart=card.querySelector('button');const saved=savedIds.has(s.id);heart.dataset.song=s.id;heart.textContent=saved?'♥':'♡';heart.setAttribute('aria-pressed',String(saved));heart.setAttribute('aria-label',(saved?'Remove favorite ':'Favorite ')+s.title);heart.disabled=busy||!!user&&!favReady;
+  const heart=card.querySelector('button');const saved=savedIds.has(s.id);heart.dataset.song=s.id;heart.textContent=saved?'♥':'♡';heart.setAttribute('aria-pressed',String(saved));heart.setAttribute('aria-label',(saved?'Remove favorite ':'Favorite ')+s.title);heart.disabled=busy||favoritesLoading;
   heart.onclick=()=>toggleFavorite(s);
   const preview=document.createElement('button');preview.className='pill previewbtn';preview.type='button';
   preview.textContent=s.id.startsWith('itunes:')?'Preview on Apple Music':'Find preview';
@@ -112,23 +121,26 @@ function draw(){
  }
 }
 async function loadFavorites(expectedUser,expectedVersion){
+ favoritesLoading=true;favoritesError='';draw();
  try{
   const rows=await api('/api/favorites');
-  if(version!==expectedVersion||user?.id!==expectedUser)return;
-  favorites=rows;favReady=true;draw();
+  if(version!==expectedVersion||user?.id!==expectedUser)return false;
+  if(!Array.isArray(rows))throw Error('The server returned an invalid favorites response.');
+  favorites=rows;favReady=true;return true;
  }catch(e){
-  if(version!==expectedVersion)return;
-  if(e.status===401){await applySession(null);message('Your session expired. Please log in again.');return}
-  favReady=false;message(friendly(e));draw();
- }
+  if(version!==expectedVersion)return false;
+  if(e.status===401){await applySession(null);message('Your session expired. Please log in again.');return false}
+  favReady=false;favoritesError=friendly(e);message(favoritesError);return false;
+ }finally{if(version===expectedVersion){favoritesLoading=false;draw()}}
 }
 async function applySession(session){
  const next=session?.user||null;if(next?.id===user?.id && next!==null)return;
- user=next;favorites=[];favReady=false;busy=false;const v=++version;draw();
+ user=next;favorites=[];favReady=false;busy=false;favoritesLoading=false;favoritesError='';const v=++version;draw();
  if(user)await loadFavorites(user.id,v);
 }
 async function toggleFavorite(song){
- if(!user)return showAuth();if(busy||!favReady)return;
+ if(!user)return showAuth();if(busy||favoritesLoading)return;
+ if(!favReady){const restored=await loadFavorites(user.id,version);if(restored)message('Favorites reloaded. Tap the heart again to save or remove the song.');return;}
  const uid=user.id, v=version, wasSaved=favorites.some(s=>s.id===song.id);busy=true;draw();
  try{
   if(wasSaved)await api('/api/favorites/'+encodeURIComponent(song.id),{method:'DELETE'});
@@ -143,7 +155,7 @@ async function authenticate(signup){
  try{
   const credentials={email:$('email').value.trim(),password:$('password').value};
   const data=await api(signup?'/api/auth/signup':'/api/auth/login',{method:'POST',body:JSON.stringify(credentials)});
-  if(data.user){$('password').value='';$('authdialog').close();await applySession({user:data.user});message('You are signed in.');}
+  if(data.user){$('password').value='';$('authdialog').close();await applySession({user:data.user});if(!favoritesError)message('You are signed in.');}
   else{$('authstatus').textContent='Check your email (including junk) for a confirmation link, then return here and log in.';$('password').value=''}
  }catch(e){$('authstatus').textContent=friendly(e)}finally{$('signin').disabled=$('signup').disabled=false}
 }
