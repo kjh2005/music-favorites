@@ -13,14 +13,14 @@ function storeUrl(value){try{const u=new URL(value);return u.protocol==='https:'
 
 export function createApp(env=process.env, services={}){
  const app=express();app.disable('x-powered-by');
- const configured=!!(env.SUPABASE_URL?.startsWith('https://')&&env.SUPABASE_ANON_KEY&&!env.SUPABASE_ANON_KEY.startsWith('YOUR_')&&env.SUPABASE_SERVICE_ROLE_KEY&&!env.SUPABASE_SERVICE_ROLE_KEY.startsWith('YOUR_'));
- const authFactory=services.authFactory||(()=>createClient(env.SUPABASE_URL,env.SUPABASE_ANON_KEY,options));
+ const configured=!!(env.SUPABASE_URL?.startsWith('https://')&&env.SUPABASE_SERVICE_ROLE_KEY&&!env.SUPABASE_SERVICE_ROLE_KEY.startsWith('YOUR_'));
+ const authFactory=services.authFactory||(()=>createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,options));
  // The elevated database client is separate from clients used for password login.
  const admin=services.admin||(configured?createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,options):null);
  const search=services.search||makeSearch();
  const sessions=new Map(), attempts=new Map(), ttl=7*24*60*60*1000;
  const production=env.NODE_ENV==='production', cookieName='music_session';
- const origin=env.APP_ORIGIN||'http://localhost:'+(env.PORT||5001);
+ const origin=env.APP_ORIGIN||env.RENDER_EXTERNAL_URL||'http://localhost:'+(env.PORT||5001);
  const cookie=(res,id,clear=false)=>res.append('Set-Cookie',cookieName+'='+id+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(clear?0:ttl/1000)+(production?'; Secure':''));
  const sessionId=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  const trimSessions=()=>{for(const [id,s] of sessions)if(Date.now()-s.created>ttl)sessions.delete(id)};
@@ -30,7 +30,7 @@ export function createApp(env=process.env, services={}){
   if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.headers.origin&&req.headers.origin!==origin)return res.status(403).json({error:'Open the app at '+origin+' and try again.'});
   next();
  });
- const needsConfig=(req,res,next)=>configured?next():res.status(503).json({error:'Fill in the three Supabase settings in the server .env file, then restart npm start.'});
+ const needsConfig=(req,res,next)=>configured?next():res.status(503).json({error:'Fill in the Supabase URL and service-role key in the server .env file, then restart npm start.'});
  function createSession(req,res,data){
   trimSessions();const old=sessionId(req);if(old)sessions.delete(old);
   if(sessions.size>=1000)throw Object.assign(Error('Demo session capacity reached. Restart the server.'),{status:503});
@@ -101,5 +101,5 @@ export function createApp(env=process.env, services={}){
  return app;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const port=Number(process.env.PORT||5001);createApp().listen(port,()=>console.log('Music Favorites: '+(process.env.APP_ORIGIN||'http://localhost:'+port)));
+ const port=Number(process.env.PORT||5001);createApp().listen(port,'0.0.0.0',()=>console.log('Music Favorites: '+(process.env.APP_ORIGIN||'http://localhost:'+port)));
 }
